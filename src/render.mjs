@@ -78,7 +78,12 @@ function renderGroup(models, name, group) {
   if (has("findMany") || has("create") || has("upsert")) {
     output.push(`type ${name}Row = Pick<Prisma.$${names[0]}Payload["scalars"], ${columnsType}>;`);
   }
-  return [...output, "", `export type ${name}Model = {`, ...ops.map((op) => signature(name, op, select)), "};", ""].join("\n");
+  const selection = select?.map(q).join(" | ");
+  if (selection) {
+    const selectable = names.map((model) => `keyof Prisma.${model}Select`).join(" | ");
+    output.push(`type ${name}Select = Record<${selection}, true> & Partial<Record<Exclude<${selectable}, ${selection}>, never>>;`);
+  }
+  return [...output, "", `export type ${name}Model = {`, ...ops.map((op) => signature(name, op, selection)), "};", ""].join("\n");
 }
 
 function commonColumns(members, fail) {
@@ -129,18 +134,17 @@ function sharedUniqueKeys(members, columns) {
   ).map(([name]) => name).sort();
 }
 
-function signature(name, op, select) {
+function signature(name, op, selection) {
   const method = (args, result) => `  ${op}(args: { ${args} }): PrismaPromise<${result}>;`;
   const where = `where: ${name}Where`;
   const row = `${name}Row`;
   const noRelationsOrOmit = "include?: never; omit?: never";
   const noProjection = `select?: never; ${noRelationsOrOmit}`;
   switch (op) {
-    case "findMany": {
-      if (!select) return method(`${where}; ${noProjection}`, `${row}[]`);
-      const projection = select.map((column) => `${q(column)}: true`).join("; ");
-      return method(`${where}; select: { ${projection} }; ${noRelationsOrOmit}`, `Pick<${row}, ${select.map(q).join(" | ")}>[]`);
-    }
+    case "findMany":
+      return selection
+        ? method(`${where}; select: ${name}Select; ${noRelationsOrOmit}`, `Pick<${row}, ${selection}>[]`)
+        : method(`${where}; ${noProjection}`, `${row}[]`);
     case "create":
       return method(`data: ${name}Create; ${noProjection}`, row);
     case "updateMany":

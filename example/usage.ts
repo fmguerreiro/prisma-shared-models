@@ -56,8 +56,9 @@ async function checkTypeBoundaries(tx: Prisma.TransactionClient, table: EntryTab
   selected[0]?.title;
   // @ts-expect-error the fixed selection is required
   await ids.findMany({ where: {} });
-  // @ts-expect-error fields outside the fixed selection are not permitted
-  await ids.findMany({ where: {}, select: { id: true, title: true } });
+  const extraSelection = { where: {}, select: { id: true, draftNote: true } } satisfies Prisma.DraftEntryFindManyArgs;
+  // @ts-expect-error draftNote is not available on ArchivedEntry
+  await ids.findMany(extraSelection);
 
   // @ts-expect-error the lookalike is not listed in the Entry group
   const notEntry: EntryTable = tx.entryLookalike;
