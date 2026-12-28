@@ -1,8 +1,24 @@
 # Prisma shared models
 
-Write one TypeScript function for multiple Prisma models without casts. Here, the same query lists drafts or archived entries, but never published entries.
+Write one type-safe query for multiple Prisma models without casts.
 
 ## Prisma 8 with PostgreSQL
+
+**Before:** Drafts and archived entries both have `tenantId`. The query works on either model alone, but TypeScript rejects it on the union.
+
+```ts
+import { db } from './prisma/db.js'
+
+const tables = db.orm.public
+type Entry = typeof tables.DraftEntry | typeof tables.ArchivedEntry
+
+function listEntries(entries: Entry, tenantId: string) {
+  return entries.where({ tenantId }).all()
+  // TS2353: 'tenantId' does not exist in type 'WhereArg'.
+}
+```
+
+**After:** `Shared` gives the same function a type that exposes only the fields both models share.
 
 ```ts
 import type { Shared } from 'prisma-shared-models'
@@ -21,7 +37,7 @@ await listEntries(tables.ArchivedEntry, 'team')
 // await listEntries(tables.PublishedEntry, 'team')  // Type error
 ```
 
-Both models have `tenantId`. Only drafts have `draftNote`, so TypeScript rejects `entries.where({ draftNote: 'review' })` inside `listEntries`.
+TypeScript still rejects `draftNote` in the filter because only drafts have it.
 
 ## Get started
 
