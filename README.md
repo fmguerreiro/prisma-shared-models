@@ -2,21 +2,16 @@
 
 Write one type-safe query for several Prisma models.
 
-**Before:** You have two functions that filter posts by `tenantId`, one for drafts and one for archived posts. You want one function, but combining Prisma’s types with `|` can make TypeScript reject the filter even though both tables have `tenantId`.
+Drafts and archived posts both have a `tenantId`. Combine their Prisma types with `|` and TypeScript can reject a filter on `tenantId`.
 
-```ts
-await listDrafts('team')
-await listArchivedPosts('team')
-```
+`prisma-shared-models` gives you a type for the fields and methods both models support. In the shared query, `entries` can be either `drafts` or `archives`.
 
-**After:** Tell `prisma-shared-models` which models belong together. It gives you a TypeScript type for their shared fields and methods. You write the filter once.
+| Prisma | Before: one query per model | After: one query for either model |
+| --- | --- | --- |
+| 6 and 7 | `drafts.findMany({ where: { tenantId } })`<br>`archives.findMany({ where: { tenantId } })` | `entries.findMany({ where: { tenantId } })` |
+| 8 | `drafts.where({ tenantId }).all()`<br>`archives.where({ tenantId }).all()` | `entries.where({ tenantId }).all()` |
 
-```ts
-await listEntries(drafts, 'team')
-await listEntries(archives, 'team')
-```
-
-TypeScript rejects `listEntries(published, 'team')`. Inside the function it lets you filter by `tenantId` but rejects `draftNote`, which only drafts have.
+TypeScript won’t let you pass `PublishedEntry` to the shared function or filter by `draftNote`, a field only drafts have.
 
 ## Install
 
