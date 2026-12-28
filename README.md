@@ -1,24 +1,38 @@
 # Prisma shared models
 
-Write one type-safe query for multiple Prisma models without casts.
+Write one type-safe query for several Prisma models.
+
+**Before:** You have two functions that filter posts by `tenantId`, one for drafts and one for archived posts. You want one function, but combining Prisma’s types with `|` can make TypeScript reject the filter even though both tables have `tenantId`.
+
+```ts
+await listDrafts('team')
+await listArchivedPosts('team')
+```
+
+**After:** Tell `prisma-shared-models` which models belong together. It gives you a TypeScript type for their shared fields and methods. You write the filter once.
+
+```ts
+await listEntries(drafts, 'team')
+await listEntries(archives, 'team')
+```
+
+TypeScript rejects `listEntries(published, 'team')`. Inside the function it lets you filter by `tenantId` but rejects `draftNote`, which only drafts have.
+
+## Install
+
+Use Node.js 22.18+ and TypeScript 5.9 in strict mode.
+
+```sh
+npm install -D 'git+https://github.com/fmguerreiro/prisma-shared-models.git#v0.3.0'
+```
+
+Shared fields must match in name, type, nullability and list status. Relations and nested writes are excluded.
+
+Choose your version: [Prisma 8 with PostgreSQL](#prisma-8-with-postgresql) or [Prisma 6 and 7](#prisma-6-and-7).
 
 ## Prisma 8 with PostgreSQL
 
-**Before:** Drafts and archived entries both have `tenantId`. The query works on either model alone, but TypeScript rejects it on the union.
-
-```ts
-import { db } from './prisma/db.js'
-
-const tables = db.orm.public
-type Entry = typeof tables.DraftEntry | typeof tables.ArchivedEntry
-
-function listEntries(entries: Entry, tenantId: string) {
-  return entries.where({ tenantId }).all()
-  // TS2353: 'tenantId' does not exist in type 'WhereArg'.
-}
-```
-
-**After:** `Shared` gives the same function a type that exposes only the fields both models share.
+With `@prisma/orm-postgres` 8.0.1, run `npx prisma contract emit` now and after schema changes. Pass model names from `public` to `Shared`. No extra generator is needed.
 
 ```ts
 import type { Shared } from 'prisma-shared-models'
@@ -31,31 +45,20 @@ function listEntries(entries: Entry, tenantId: string) {
   return entries.where({ tenantId }).all()
 }
 
-const tables = db.orm.public
-await listEntries(tables.DraftEntry, 'team')
-await listEntries(tables.ArchivedEntry, 'team')
-// await listEntries(tables.PublishedEntry, 'team')  // Type error
+await listEntries(db.orm.public.DraftEntry, 'team')
+await listEntries(db.orm.public.ArchivedEntry, 'team')
 ```
 
-TypeScript still rejects `draftNote` in the filter because only drafts have it.
+Pass at least one defined field to `where` before reading, updating or deleting. `create` and `upsert` need all required fields from both models. For `conflictOn`, list a shared key’s fields in declaration order.
 
-## Get started
-
-Across all supported Prisma versions, shared fields must match in name, type, nullability and list status. Relations and nested writes are excluded.
-
-Use Node.js 22.18+ and TypeScript 5.9 in strict mode.
-
-```sh
-npm install -D 'git+https://github.com/fmguerreiro/prisma-shared-models.git#v0.3.0'
-```
-
-**Prisma 8:** With `@prisma/orm-postgres` 8.0.1, run `npx prisma contract emit` after schema changes. `Shared` uses the `public` model and field names from your [schema](test/prisma8/contract.prisma). No extra generator or runtime code.
-
-Pass at least one defined field to `where` before reading, updating or deleting. `create` and `upsert` need all required fields from both models. For `conflictOn`, list a shared key’s fields in declaration order. See [example queries](test/prisma8/usage.ts).
+[Example schema](test/prisma8/contract.prisma) · [Example queries](test/prisma8/usage.ts)
 
 ## Prisma 6 and 7
 
-Use matching `prisma` and `@prisma/client` versions. Save this as `shared-models.json`:
+Use matching `prisma` and `@prisma/client` versions. Create `shared-models.json`:
+
+- **Prisma 6:** Use the config below for the default `@prisma/client` output.
+- **Prisma 7:** Run `npm install -D -E @prisma/get-dmmf@7.10.1`. Include `"schema": "./prisma/schema.prisma"` beside `output` and, for custom output, `"client": "./generated/prisma/client.js"`. The schema path is relative to the config. The client import is relative to the generated types.
 
 ```json
 {
@@ -63,20 +66,20 @@ Use matching `prisma` and `@prisma/client` versions. Save this as `shared-models
   "groups": {
     "Entry": {
       "models": ["DraftEntry", "ArchivedEntry"],
-      "operations": ["findMany", "deleteMany"]
+      "operations": ["findMany"]
     }
   }
 }
 ```
 
-**Prisma 6** assumes the default `@prisma/client` output. **Prisma 7** also needs `npm install -D -E @prisma/get-dmmf@7.10.1`. Add `"schema": "./prisma/schema.prisma"` beside `output` and, for custom output, `"client": "./generated/prisma/client.js"`. The schema path is relative to the config. The client import is relative to the generated types.
+Generate the client and shared types. Rerun both commands after schema changes.
 
 ```sh
 npx prisma generate
 npx prisma-shared-models shared-models.json
 ```
 
-`EntryTable` restricts which models callers can pass. `EntryModel` exposes the shared operations but doesn't enforce membership on its own.
+With your existing `prisma` client, use `EntryTable` to restrict callers to the listed models and `EntryModel` to call their shared methods.
 
 ```ts
 import type { EntryModel, EntryTable } from './shared-models.generated.js'
@@ -85,18 +88,17 @@ function listEntries(table: EntryTable, tenantId: string) {
   const entries: EntryModel = table
   return entries.findMany({ where: { tenantId } })
 }
+
+await listEntries(prisma.draftEntry, 'team')
+await listEntries(prisma.archivedEntry, 'team')
 ```
 
-Rerun both commands after schema changes. To check committed output in CI, run `npx prisma-shared-models --check shared-models.json` after `prisma generate`.
-
-### What the generator shares
+### Other operations and checks
 
 - `findMany` fetches whole rows but exposes only shared fields. Set a fixed `select` in the [config](example/shared-models.json) to [fetch fewer columns](example/usage.ts).
 - `create` and `upsert` require all mandatory inputs to be shared. `upsert` accepts only shared unique keys, including compound keys with matching names and fields.
 - `updateMany` and `deleteMany` require `where`, but `{}` or `{ id: undefined }` can still affect every row.
 
-### Run the generator example
-
-Run `npm ci` and `npm test` in this repo to try the [example schema](example/schema.prisma) on SQLite.
+To check committed output, run `npx prisma-shared-models --check shared-models.json` after `prisma generate`. To try the [SQLite example](example/schema.prisma) in this repo, run `npm ci` and `npm test`.
 
 [MIT License](LICENSE)
