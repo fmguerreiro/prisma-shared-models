@@ -6,17 +6,10 @@ This is for projects with parallel models, such as draft and archived entries. I
 
 ## Get started
 
-Use Node.js 22.18 or later, TypeScript 5.9 in strict mode, and Prisma 6.19 with the `prisma-client-js` generator and its default `@prisma/client` output.
-
-If your project doesn't already use Prisma 6.19, install the matching client and CLI first:
+Use Node.js 22.18 or later, TypeScript 5.9 in strict mode, and matching versions of `prisma` and `@prisma/client` from Prisma 6 or 7. Prisma 8 doesn't generate the client types this tool uses.
 
 ```sh
-npm install --save-exact @prisma/client@6.19
-npm install --save-dev --save-exact prisma@6.19
-```
-
-```sh
-npm install --save-dev 'git+https://github.com/fmguerreiro/prisma-shared-models.git#v0.1.0'
+npm install --save-dev 'git+https://github.com/fmguerreiro/prisma-shared-models.git#v0.2.0'
 npx prisma generate
 ```
 
@@ -34,11 +27,24 @@ In a project with `DraftEntry` and `ArchivedEntry` models, save this as `shared-
 }
 ```
 
+**Prisma 6:** The config above uses `prisma-client-js` with its default `@prisma/client` output.
+
+**Prisma 7:** Run `npm install --save-dev --save-exact @prisma/get-dmmf@7.10.1`. Add these fields alongside `output` in the config:
+
+```json
+{
+  "schema": "./prisma/schema.prisma",
+  "client": "./generated/prisma/client.js"
+}
+```
+
+`schema` points to a single Prisma schema file relative to the config. `client` is the import path from the generated types to your Prisma client. Use that path for the `Prisma` import below too, adjusting it for the file's location. If you use `prisma-client-js` with its default output, omit `client`.
+
 ```sh
 npx prisma-shared-models shared-models.json
 ```
 
-The command writes `shared-models.generated.ts` next to the config and reads `@prisma/client` from the output file's package. Use `EntryTable` where you choose the delegate and `EntryModel` where you use it:
+The command writes `shared-models.generated.ts` next to the config. Use `EntryTable` where you choose the delegate and `EntryModel` where you use it:
 
 ```ts
 import type { Prisma } from "@prisma/client";

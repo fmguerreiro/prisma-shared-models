@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { PrismaClient } from '@prisma/client';
+import prismaPackage from 'prisma/package.json' with { type: 'json' };
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const cli = path.join(root, 'src/cli.mjs');
 const exampleConfig = path.join(root, 'example/shared-models.json');
-const schema = path.join(root, 'example/schema.prisma');
+const exampleSchema = path.join(root, 'example/schema.prisma');
+const prismaCli = path.join(root, 'node_modules/prisma/build/index.js');
+const prisma7 = prismaPackage.version.startsWith('7.');
 
 function run(args, options = {}) {
   return spawnSync(process.execPath, args, {
@@ -23,15 +25,45 @@ function succeeds(result) {
   assert.equal(result.status, 0, `${result.error ?? ''}\n${result.stdout}\n${result.stderr}`);
 }
 
+async function prepareExample(dir) {
+  const config = JSON.parse(await readFile(exampleConfig, 'utf8'));
+  const configPath = path.join(dir, 'shared-models.json');
+  const usage = await readFile(path.join(root, 'example/usage.ts'), 'utf8');
+  let args = ['--schema', exampleSchema];
+  if (prisma7) {
+    config.schema = './schema.prisma';
+    config.client = './generated/client.js';
+    const schema = path.join(dir, config.schema);
+    const source = await readFile(exampleSchema, 'utf8');
+    await writeFile(schema, source
+      .replace('provider = "prisma-client-js"', 'provider = "prisma-client"\n  output   = "./generated"')
+      .replace(/^\s*url\s*=.*$/m, ''));
+    const prismaConfig = path.join(dir, 'prisma.config.ts');
+    await writeFile(prismaConfig, 'export default { datasource: { url: process.env.DATABASE_URL } };\n');
+    args = ['--schema', schema, '--config', prismaConfig];
+  }
+  await writeFile(configPath, JSON.stringify(config));
+  await writeFile(path.join(dir, 'usage.ts'), usage.replace('@prisma/client', config.client ?? '@prisma/client'));
+  return { args, configPath, generated: path.resolve(dir, config.output) };
+}
+
+async function connect(built, url) {
+  if (prisma7) {
+    const { PrismaClient } = await import(pathToFileURL(path.join(built, 'generated/client.js')));
+    const { PrismaBetterSqlite3 } = await import('@prisma/adapter-better-sqlite3');
+    return new PrismaClient({ adapter: new PrismaBetterSqlite3({ url }) });
+  }
+  const { PrismaClient } = await import('@prisma/client');
+  return new PrismaClient({ datasources: { db: { url } } });
+}
+
 test('generation is deterministic, check is read-only, and the examples type-check and run', async (t) => {
   const configDir = await mkdtemp(path.join(root, 'example/.integration-'));
   t.after(() => rm(configDir, { recursive: true, force: true }));
-  const configPath = path.join(configDir, 'shared-models.json');
-  const usagePath = path.join(configDir, 'usage.ts');
-  await copyFile(exampleConfig, configPath);
-  await copyFile(path.join(root, 'example/usage.ts'), usagePath);
-  const config = JSON.parse(await readFile(configPath, 'utf8'));
-  const generated = path.resolve(configDir, config.output);
+  const { args, configPath, generated } = await prepareExample(configDir);
+  const url = `file:${path.join(configDir, 'smoke.db')}`;
+  const env = { ...process.env, DATABASE_URL: url };
+  succeeds(run([prismaCli, 'generate', ...args], { env }));
 
   const missing = run([cli, '--check', configPath]);
   assert.equal(missing.status, 1);
@@ -40,6 +72,14 @@ test('generation is deterministic, check is read-only, and the examples type-che
 
   succeeds(run([cli, configPath]));
   const first = await readFile(generated);
+  const incomplete = path.join(configDir, 'missing-schema.json');
+  const config = JSON.parse(await readFile(configPath, 'utf8'));
+  await writeFile(incomplete, JSON.stringify({ ...config, client: './other/client.js', schema: undefined }));
+  const mismatch = run([cli, incomplete]);
+  assert.equal(mismatch.status, 1);
+  assert.match(mismatch.stderr, /Set "schema"/);
+  assert.deepEqual(await readFile(generated), first);
+
   succeeds(run([cli, configPath]));
   assert.deepEqual(await readFile(generated), first);
   succeeds(run([cli, '--check', configPath]));
@@ -56,16 +96,13 @@ test('generation is deterministic, check is read-only, and the examples type-che
 
   const project = path.join(configDir, 'tsconfig.json');
   await writeFile(project, JSON.stringify({ extends: '../../tsconfig.json', include: ['usage.ts'] }));
-  succeeds(run([path.join(root, 'node_modules/typescript/bin/tsc'), '--project', project]));
-  const { chooseTable, readEntryIds } = await import(pathToFileURL(usagePath));
+  const built = path.join(configDir, 'built');
+  succeeds(run([path.join(root, 'node_modules/typescript/bin/tsc'), '--project', project,
+    '--noEmit', 'false', '--outDir', built]));
+  const { chooseTable, readEntryIds } = await import(pathToFileURL(path.join(built, 'usage.js')));
 
-  const url = `file:${path.join(configDir, 'smoke.db')}`;
-  succeeds(run([
-    path.join(root, 'node_modules/prisma/build/index.js'),
-    'db', 'push', '--schema', schema, '--skip-generate',
-  ], { env: { ...process.env, DATABASE_URL: url } }));
-
-  const prisma = new PrismaClient({ datasources: { db: { url } } });
+  succeeds(run([prismaCli, 'db', 'push', ...args, ...(prisma7 ? [] : ['--skip-generate'])], { env }));
+  const prisma = await connect(built, url);
   try {
     for (const archived of [false, true]) {
       const table = chooseTable(prisma, archived);
