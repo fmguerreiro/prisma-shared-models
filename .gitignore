@@ -1,0 +1,7 @@
+node_modules/
+.worktrees/
+.prisma-shared-models-*/
+*.db
+*.db-journal
+example/shared-models.generated.ts
+example/.integration-*/

@@ -1,0 +1,14 @@
+{
+  "output": "./shared-models.generated.ts",
+  "groups": {
+    "Entry": {
+      "models": ["DraftEntry", "ArchivedEntry"],
+      "operations": ["findMany", "create", "updateMany", "upsert", "deleteMany"]
+    },
+    "EntryId": {
+      "models": ["DraftEntry", "ArchivedEntry"],
+      "operations": ["findMany"],
+      "select": ["id"]
+    }
+  }
+}

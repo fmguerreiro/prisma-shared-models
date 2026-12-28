@@ -1,0 +1,22 @@
+{
+  "name": "prisma-shared-models",
+  "version": "0.1.0",
+  "description": "Generate shared TypeScript types for explicitly grouped Prisma models.",
+  "type": "module",
+  "bin": "src/cli.mjs",
+  "files": ["src/"],
+  "scripts": {
+    "generate:example": "prisma generate --schema example/schema.prisma",
+    "test": "npm run generate:example && node --test test/*.test.mjs"
+  },
+  "engines": { "node": ">=22.18.0" },
+  "peerDependencies": { "@prisma/client": "~6.19.0" },
+  "devDependencies": {
+    "@prisma/client": "6.19.3",
+    "prisma": "6.19.3",
+    "typescript": "5.9.3"
+  },
+  "license": "MIT",
+  "keywords": ["prisma", "typescript", "code-generation", "orm"],
+  "repository": "github:fmguerreiro/prisma-shared-models"
+}
