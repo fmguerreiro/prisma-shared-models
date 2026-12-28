@@ -1,17 +1,25 @@
 # Prisma shared models
 
-Write one type-safe query for several Prisma models.
+`prisma-shared-models` creates a **shared, type-safe interface for multiple Prisma models** so you can write one function that works with any of them.
 
-Drafts and archived posts both have a `tenantId`. Combine their Prisma types with `|` and TypeScript can reject a filter on `tenantId`.
+Drafts and archived posts both have a `tenantId`, but combining their Prisma types with `|` can make TypeScript reject that filter. With `Shared`, one function can query either table. Here’s the change in Prisma 8:
 
-`prisma-shared-models` gives you a type for the fields and methods both models support. In the shared query, `entries` can be either `drafts` or `archives`.
+```diff
+- function listDrafts(tenantId: string) {
+-   return db.orm.public.DraftEntry.where({ tenantId }).all()
+- }
+-
+- function listArchivedPosts(tenantId: string) {
+-   return db.orm.public.ArchivedEntry.where({ tenantId }).all()
+- }
++ type Entry = Shared<Contract, 'DraftEntry' | 'ArchivedEntry'>
++
++ function listEntries(entries: Entry, tenantId: string) {
++   return entries.where({ tenantId }).all()
++ }
+```
 
-| Prisma | Before: one query per model | After: one query for either model |
-| --- | --- | --- |
-| 6 and 7 | `drafts.findMany({ where: { tenantId } })`<br>`archives.findMany({ where: { tenantId } })` | `entries.findMany({ where: { tenantId } })` |
-| 8 | `drafts.where({ tenantId }).all()`<br>`archives.where({ tenantId }).all()` | `entries.where({ tenantId }).all()` |
-
-TypeScript won’t let you pass `PublishedEntry` to the shared function or filter by `draftNote`, a field only drafts have.
+TypeScript accepts either model but rejects `PublishedEntry`. It also rejects filtering by `draftNote` because only drafts have that field.
 
 ## Install
 
@@ -23,7 +31,10 @@ npm install -D 'git+https://github.com/fmguerreiro/prisma-shared-models.git#v0.3
 
 Shared fields must match in name, type, nullability and list status. Relations and nested writes are excluded.
 
-Choose your version: [Prisma 8 with PostgreSQL](#prisma-8-with-postgresql) or [Prisma 6 and 7](#prisma-6-and-7).
+| Prisma version | How you get the shared interface |
+| --- | --- |
+| [8 with PostgreSQL](#prisma-8-with-postgresql) | Pass model names to `Shared` using your Prisma contract. |
+| [6 and 7](#prisma-6-and-7) | Generate TypeScript types from a list of models and operations. |
 
 ## Prisma 8 with PostgreSQL
 
