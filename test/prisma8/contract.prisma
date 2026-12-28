@@ -1,0 +1,91 @@
+// use prisma-8
+
+model DraftEntry {
+  id        Int     @id @default(autoincrement())
+  tenantId  String  @map("tenant_id")
+  slug      String
+  title     String
+  active    Boolean @default(true)
+  reference String? @unique
+  draftNote String?
+  ownerId   Int?
+  owner     Owner?  @relation(fields: [ownerId], references: [id])
+
+  @@unique([tenantId, slug])
+  @@map("draft_entries")
+}
+
+model ArchivedEntry {
+  id        Int     @id @default(autoincrement())
+  tenantId  String
+  slug      String
+  title     String
+  active    Boolean @default(false)
+  reference String?
+  ownerId   Int?
+  owner     Owner?  @relation(fields: [ownerId], references: [id])
+
+  @@unique([tenantId, slug])
+}
+
+model PublishedEntry {
+  id        Int     @id @default(autoincrement())
+  tenantId  String
+  slug      String
+  title     String
+  active    Boolean @default(true)
+  ownerId   Int?
+  owner     Owner?  @relation(fields: [ownerId], references: [id])
+
+  @@unique([tenantId, slug])
+}
+
+model Owner {
+  id        Int              @id @default(autoincrement())
+  drafts    DraftEntry[]
+  archives  ArchivedEntry[]
+  published PublishedEntry[]
+}
+
+// Same scalar shape as DraftEntry, but not a group member.
+model EntryLookalike {
+  id        Int     @id @default(autoincrement())
+  tenantId  String
+  slug      String
+  title     String
+  active    Boolean @default(true)
+  reference String? @unique
+  draftNote String?
+  ownerId   Int?
+
+  @@unique([tenantId, slug])
+}
+
+model LeftSide {
+  id      Int      @id @default(autoincrement())
+  title   String
+  variant String?
+  alias   String?
+  code    String   @unique
+  tags    String[]
+}
+
+model RightSide {
+  id      Int    @id @default(autoincrement())
+  title   String
+  variant Int?
+  alias   String
+  code    String
+  tags    String
+}
+
+model ExtraRequired {
+  id    Int    @id @default(autoincrement())
+  title String
+  note  String
+}
+
+capabilities {
+  +postgres18
+  +postgresDriver
+}

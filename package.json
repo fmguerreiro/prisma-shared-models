@@ -1,8 +1,9 @@
 {
   "name": "prisma-shared-models",
-  "version": "0.2.0",
-  "description": "Generate shared TypeScript types for explicitly grouped Prisma models.",
+  "version": "0.3.0",
+  "description": "Share type-safe queries across explicitly grouped Prisma models.",
   "type": "module",
+  "types": "src/shared.d.ts",
   "bin": "src/cli.mjs",
   "files": ["src/"],
   "scripts": {
@@ -12,10 +13,13 @@
   "engines": { "node": ">=22.18.0" },
   "peerDependencies": {
     "@prisma/client": "^6.0.0 || ^7.0.0",
-    "@prisma/get-dmmf": "7.10.1"
+    "@prisma/get-dmmf": "7.10.1",
+    "@prisma/orm-postgres": "^8.0.1"
   },
   "peerDependenciesMeta": {
-    "@prisma/get-dmmf": { "optional": true }
+    "@prisma/client": { "optional": true },
+    "@prisma/get-dmmf": { "optional": true },
+    "@prisma/orm-postgres": { "optional": true }
   },
   "devDependencies": {
     "@prisma/client": "6.19.3",
